@@ -1,51 +1,88 @@
 # FastAPI Lead Intake & AI Lead Qualification
 
-A Python project with a FastAPI-based lead intake API and a separate AI-powered lead qualification workflow.
+A Python project containing a FastAPI lead intake API, an AI-based lead qualification workflow, and a PostgreSQL persistence layer.
 
-The API handles incoming lead requests, validates the submitted information, checks API-key authentication and retrieves sample company information from an external service.
+The project is being developed in separate stages, with a focus on API development, data validation, AI integration, database operations, and automated testing.
 
-The AI workflow takes customer messages, classifies their service interest and urgency, validates the results using Pydantic and exports batch results to CSV.
+## Project Overview
 
-Both workflows are part of the same project, but they currently run independently.
+The project currently contains three separate components:
 
-## What the Project Does
+1. **Lead Intake API:** Receives lead information through FastAPI, validates the submitted data, checks API-key authentication, and retrieves sample information from an external API.
+2. **AI Lead Qualification:** Uses the OpenAI Responses API to classify customer messages, determine urgency, and produce structured qualification results.
+3. **PostgreSQL Persistence:** Provides database connection management, lead and event repositories, and an atomic transaction service.
 
-The project covers two main areas of lead management.
+These components are not yet integrated into one complete lead automation system.
 
-### 1. Lead Intake API
+The PostgreSQL persistence layer is implemented separately and is not currently connected to the FastAPI `/leads` endpoint. The AI qualification workflow also runs independently of the API.
 
-- Receives lead information through a REST API.
-- Validates incoming data using Pydantic.
-- Checks client authentication through an API key.
-- Generates a unique request ID for each request.
-- Retrieves sample company information from an external API.
-- Handles upstream timeouts and service failures.
-- Returns structured JSON responses.
+---
+
+## Features
+
+### 1. FastAPI Lead Intake
+
+- REST API built with FastAPI.
+- Incoming lead validation using Pydantic.
+- Email validation using `EmailStr`.
+- API key authentication through the `X-API-Key` header.
+- Unique request ID generation.
+- External API integration using Requests.
+- Request timeout configuration.
+- Retry handling for upstream failures.
+- Structured JSON responses.
+- Application logging.
+- Controlled HTTP error responses.
 
 ### 2. AI Lead Qualification
 
-- Classifies individual customer messages.
-- Processes multiple leads in a single OpenAI API request.
-- Identifies service interests and urgency levels.
-- Provides a reason for each classification.
-- Flags uncertain results for human review.
-- Validates AI responses against Pydantic schemas.
-- Checks that batch results contain the expected lead IDs.
+- Single lead qualification.
+- Batch lead qualification.
+- OpenAI Responses API integration.
+- Structured output parsing.
+- Pydantic-based response validation.
+- Service interest classification.
+- Urgency classification.
+- Qualification reasoning.
+- Human review flag.
+- Input validation.
+- Duplicate lead ID detection.
+- Returned lead ID verification.
+- API error handling and logging.
 
 ### 3. CSV Export
 
-- Exports batch qualification results.
-- Preserves Unicode characters.
-- Uses UTF-8 with BOM encoding.
-- Applies protection against common spreadsheet formula injection patterns.
+- Export batch qualification results to CSV.
+- UTF-8 with BOM encoding.
+- Unicode character support.
+- Spreadsheet formula-injection protection.
+- Consistent CSV column structure.
 
-### 4. Development and Testing
+### 4. PostgreSQL Persistence
 
-- Automated tests with pytest.
+- PostgreSQL connection management using Psycopg 3.
+- Lead repository.
+- Event repository.
+- Lead and event relationships.
+- Unique event ID constraint.
+- Unique request ID constraint.
+- JSONB event data storage.
+- Lead processing status management.
+- Duplicate lead handling.
+- Atomic lead and event creation.
+- Transaction commit and rollback.
+- Database integration tests.
+
+### 5. Development and Testing
+
+- Automated testing with pytest.
+- API and AI workflow tests.
+- PostgreSQL integration tests.
+- Transaction rollback testing.
 - Code quality checks with Ruff.
 - Dependency consistency checks.
 - Python compilation checks.
-- GitHub Actions CI on pushes and pull requests.
+- GitHub Actions CI.
 
 ---
 
@@ -54,15 +91,18 @@ The project covers two main areas of lead management.
 | Technology | Purpose |
 |---|---|
 | Python 3.14.6 | Application development |
-| FastAPI | REST API |
+| FastAPI | REST API development |
 | Pydantic | Data validation and structured output |
 | OpenAI Python SDK | AI integration |
 | OpenAI Responses API | Lead qualification |
 | Requests | External HTTP requests |
-| Uvicorn | API server |
+| Uvicorn | ASGI application server |
 | python-dotenv | Environment configuration |
+| PostgreSQL | Relational database |
+| Psycopg 3 | PostgreSQL connection and queries |
+| JSONB | Event data storage |
 | pytest | Automated testing |
-| Ruff | Python linting |
+| Ruff | Code quality |
 | GitHub Actions | Continuous integration |
 
 ---
@@ -76,13 +116,26 @@ fastapi-lead-intake-api/
 │   └── workflows/
 │       └── ci.yml
 │
-├── main.py
-├── check_openai_connection.py
+├── database/
+│   ├── __init__.py
+│   ├── connection.py
+│   ├── event_repository.py
+│   ├── lead_repository.py
+│   ├── lead_service.py
+│   └── schema.sql
 │
+├── tests/
+│   ├── conftest.py
+│   ├── test_event_repository.py
+│   ├── test_lead_repository.py
+│   └── test_lead_service.py
+│
+├── main.py
 ├── lead_schemas.py
 ├── qualify_lead.py
 ├── run_batch_qualification.py
 ├── export_leads.py
+├── check_openai_connection.py
 │
 ├── test_main.py
 ├── test_lead_schemas.py
@@ -95,13 +148,13 @@ fastapi-lead-intake-api/
 └── README.md
 ```
 
-The virtual environment, local configuration files and generated CSV results are not intended to be committed to the repository.
+The `.env` file, virtual environment, Python cache files, and generated CSV results are excluded from Git.
 
 ---
 
 ## System Architecture
 
-The application currently has two independent workflows.
+The project currently contains three independent components.
 
 ### Workflow A: FastAPI Lead Intake
 
@@ -118,18 +171,23 @@ The application currently has two independent workflows.
        API Key Authentication
                 |
                 v
+       Generate Request ID
+                |
+                v
        External Demo API
                 |
                 v
-      Company Information
+       Sample Information
                 |
                 v
        Structured Response
 ```
 
-The FastAPI application is responsible for receiving and validating lead information.
+The FastAPI application receives lead information and validates the submitted data.
 
-After authentication, it requests sample company information from an external service and returns the result to the client.
+After successful authentication, it retrieves sample information from JSONPlaceholder and returns a structured response.
+
+**Current limitation:** This endpoint does not yet save lead records to PostgreSQL.
 
 ### Workflow B: AI Lead Qualification
 
@@ -137,38 +195,62 @@ After authentication, it requests sample company information from an external se
        Customer Lead Messages
                   |
                   v
-          Input Validation
+           Input Validation
                   |
                   v
-          Batch Preparation
+           Batch Preparation
                   |
                   v
-         OpenAI Responses API
+          OpenAI Responses API
                   |
                   v
-        Structured AI Output
+          Structured AI Output
                   |
                   v
-         Pydantic Validation
+          Pydantic Validation
                   |
                   v
-          Lead ID Verification
+           Lead ID Verification
                   |
                   v
-             CSV Export
+              CSV Export
 ```
 
-The AI workflow is implemented independently of the FastAPI endpoint.
+The AI workflow supports both single and batch lead qualification.
 
-It can qualify a single lead or process multiple leads through the batch function.
+The batch function sends all prepared leads in one regular OpenAI Responses API request. It does not use the separate OpenAI Batch API.
 
-The results are validated before being exported.
+### Component C: PostgreSQL Persistence
+
+```text
+          Python Application
+                  |
+                  v
+          Database Connection
+                  |
+                  v
+          Repository Layer
+             /         \
+            v           v
+         Leads        Events
+            |           |
+            +-----+-----+
+                  |
+                  v
+          PostgreSQL Database
+```
+
+The database layer provides reusable functions for creating, retrieving, and updating leads and events.
+
+A separate service function handles lead and event creation within one database transaction.
+
+**Current limitation:** This persistence layer is not yet connected to the FastAPI endpoint or AI qualification workflow.
 
 ---
 
 ## FastAPI Lead Intake
 
-The API is defined in `main.py`.
+The API is implemented in `main.py`.
 
 ### Available Endpoints
 
@@ -190,8 +272,6 @@ Example response:
   "status": "ok"
 }
 ```
-
-This endpoint can be used to confirm that the application is running.
 
 ### Create a Lead
 
@@ -231,28 +311,30 @@ The `phone` field is optional.
 | phone | String or null | No |
 | message | String | Yes |
 
-The request is validated before the endpoint processes it.
+The API validates incoming data before processing the request.
 
-### Response
+### Successful Response
 
 A successful request returns:
 
-- A processing status.
-- A unique request ID.
-- The submitted lead information.
-- Company information retrieved from the external demo API.
+- Processing status.
+- Unique request ID.
+- Submitted lead information.
+- Sample information retrieved from the external demo API.
 
-The returned company information is sample data from JSONPlaceholder, not information from a real CRM.
+The request ID is generated by the application.
+
+The returned external information comes from JSONPlaceholder. It is sample data, not information from a real CRM.
 
 ### Authentication and Error Handling
 
-The endpoint compares the supplied `X-API-Key` with the configured server API key.
+The application compares the supplied API key with the configured server API key.
 
 | Situation | HTTP Status |
 |---|---:|
 | Successful request | 200 |
 | Invalid request data | 422 |
-| Invalid or missing API key | 401 |
+| Missing or invalid API key | 401 |
 | Upstream timeout after retries | 504 |
 | Upstream service failure | 502 |
 
@@ -264,31 +346,22 @@ The application uses:
 https://jsonplaceholder.typicode.com/users/1
 ```
 
-This service is used to demonstrate external API communication.
-
 The integration includes:
 
-- A five-second request timeout.
-- Up to three attempts for timeouts and server-side failures.
-- Controlled error responses when the upstream service remains unavailable.
-- Logging with the request ID.
+- Five-second request timeout.
+- Up to three attempts for upstream timeouts and server-side failures.
+- Controlled responses for upstream errors.
+- Request ID-based logging.
 
-The request is read-only and does not create or modify external records.
+This is a demonstration integration. It does not create or update records in an external CRM.
 
 ---
 
 ## AI Lead Qualification
 
-The AI functionality is implemented in `qualify_lead.py`.
+The AI qualification functionality is implemented in `qualify_lead.py`.
 
-It uses the OpenAI Responses API and structured output parsing.
-
-The qualification process identifies four things:
-
-1. The service the customer is interested in.
-2. The urgency of the requirement.
-3. The reason behind the classification.
-4. Whether human review is recommended.
+It uses the OpenAI Responses API with structured output parsing.
 
 ### Supported Service Categories
 
@@ -307,9 +380,14 @@ The qualification process identifies four things:
 | medium | A defined requirement without immediate urgency |
 | high | An urgent requirement |
 
-### Structured Output
+### Qualification Output
 
-The qualification result follows the `LeadQualification` Pydantic model.
+Each qualification result contains:
+
+- `service_interest`
+- `urgency`
+- `reason`
+- `needs_review`
 
 Example:
 
@@ -322,7 +400,7 @@ Example:
 }
 ```
 
-The `needs_review` field indicates whether a human should examine the result.
+The `needs_review` field indicates whether a human should review the classification.
 
 AI-generated classifications are suggestions and should not be treated as guaranteed business decisions.
 
@@ -347,15 +425,13 @@ result = qualify_lead(message)
 print(result.model_dump_json(indent=2))
 ```
 
-The function rejects empty messages, whitespace-only messages and invalid input types before making an API request.
+The function validates the input before making an API request.
 
----
+Empty messages, whitespace-only messages, and invalid input types are rejected.
 
-## Batch Lead Qualification
+### Batch Lead Qualification
 
 The `qualify_multiple_leads()` function processes multiple customer messages in one regular OpenAI Responses API request.
-
-Each lead requires a unique ID and a message.
 
 Example input:
 
@@ -372,9 +448,7 @@ leads = [
 ]
 ```
 
-### Input Validation
-
-Before sending the request, the application checks:
+Before making the API request, the application checks:
 
 - The input list is not empty.
 - Every item is a dictionary.
@@ -384,30 +458,30 @@ Before sending the request, the application checks:
 
 ### AI Response Validation
 
-The returned data is parsed using `LeadQualificationBatch`.
+The response is parsed using the `LeadQualificationBatch` Pydantic model.
 
 The application also verifies that:
 
 - Every input lead ID is returned.
-- No lead ID is missing.
+- No input lead ID is missing.
 - No unexpected lead ID is introduced.
 - Duplicate IDs are not accepted.
 
-The batch function uses one regular Responses API request. It does not use the separate OpenAI Batch API.
+This helps ensure that the qualification results correspond to the original input leads.
 
-### Run the Batch Demonstration
+### Run Batch Qualification
 
 ```powershell
 python run_batch_qualification.py
 ```
 
-The script processes three sample leads and displays the qualification results.
+The demonstration script processes three sample leads and displays their qualification results.
 
 ---
 
 ## CSV Export
 
-The `export_leads.py` module handles CSV generation.
+The CSV export functionality is implemented in `export_leads.py`.
 
 The default output filename is:
 
@@ -429,9 +503,10 @@ lead_qualification_results.csv
 
 The exporter uses:
 
-- Python's CSV module.
+- Python's built-in CSV module.
 - UTF-8 with BOM encoding.
 - Formula-injection mitigation for untrusted text values.
+- A consistent set of output columns.
 
 The default write mode replaces an existing file with the same name.
 
@@ -441,9 +516,9 @@ Generated CSV files are excluded from Git.
 
 ## OpenAI Configuration and Error Handling
 
-The OpenAI client is created in `qualify_lead.py`.
+The OpenAI client is configured in `qualify_lead.py`.
 
-The current client configuration includes:
+### Client Configuration
 
 | Setting | Value |
 |---|---|
@@ -464,7 +539,7 @@ The application handles common OpenAI API failures:
 - HTTP status errors.
 - Other API errors.
 
-Errors are converted into controlled application exceptions.
+These errors are converted into controlled application exceptions.
 
 ### Logging
 
@@ -483,255 +558,401 @@ Customer messages and API keys are not intentionally included in these AI reques
 
 ---
 
+## PostgreSQL Database
+
+The PostgreSQL implementation is located in the `database/` directory.
+
+It uses Psycopg 3 to connect to PostgreSQL and execute parameterized SQL queries.
+
+### Database Structure
+
+The database currently contains two tables:
+
+1. `leads`
+2. `events`
+
+### Leads Table
+
+The `leads` table stores incoming lead information.
+
+| Column | Type | Description |
+|---|---|---|
+| id | BIGINT | Primary key |
+| event_id | TEXT | Unique event identifier |
+| request_id | UUID | Unique request identifier |
+| name | TEXT | Lead name |
+| email | VARCHAR(254) | Lead email |
+| phone | TEXT | Optional phone number |
+| message | TEXT | Lead message |
+| processing_status | VARCHAR(20) | Current processing status |
+| external_crm_id | TEXT | Optional external CRM reference |
+| created_at | TIMESTAMPTZ | Record creation time |
+
+The `event_id` and `request_id` columns have unique constraints.
+
+The default processing status is `pending`.
+
+Supported processing statuses:
+
+- `pending`
+- `processing`
+- `completed`
+- `failed`
+- `needs_review`
+
+A CHECK constraint prevents unsupported status values.
+
+### Events Table
+
+The `events` table stores events associated with leads.
+
+| Column | Type | Description |
+|---|---|---|
+| id | BIGINT | Primary key |
+| lead_id | BIGINT | Foreign key referencing leads |
+| event_type | VARCHAR(50) | Event name |
+| event_data | JSONB | Optional event information |
+| created_at | TIMESTAMPTZ | Event creation time |
+
+The `lead_id` column references:
+
+```text
+leads.id
+```
+
+The foreign key uses:
+
+```sql
+ON DELETE CASCADE
+```
+
+This means deleting a lead also deletes its associated events.
+
+An index on `events.lead_id` supports event lookup by lead.
+
+### Database Relationship
+
+```text
+          leads
+    ----------------
+    id (Primary Key)
+    event_id (Unique)
+    request_id (Unique)
+    name
+    email
+    phone
+    message
+    processing_status
+    created_at
+          |
+          |
+          | One-to-Many
+          |
+          v
+          events
+    ----------------
+    id (Primary Key)
+    lead_id (Foreign Key)
+    event_type
+    event_data (JSONB)
+    created_at
+```
+
+One lead can have multiple associated events.
+
+The database schema is maintained in:
+
+```text
+database/schema.sql
+```
+
+---
+
+## Database Modules
+
+### 1. Database Connection
+
+File:
+
+```text
+database/connection.py
+```
+
+The module provides:
+
+- Project-root `.env` loading.
+- `DATABASE_URL` configuration.
+- PostgreSQL connection creation.
+- Five-second connection timeout.
+- Database connection verification.
+
+Main functions:
+
+```python
+get_connection()
+check_database_connection()
+```
+
+### 2. Lead Repository
+
+File:
+
+```text
+database/lead_repository.py
+```
+
+The lead repository provides database operations for lead records.
+
+Implemented functions:
+
+- `create_lead()`
+- `get_lead_by_id()`
+- `get_lead_by_event_id()`
+- `update_processing_status()`
+
+The `create_lead()` function uses `ON CONFLICT (event_id) DO NOTHING`.
+
+If the event ID already exists, the existing lead is returned instead of creating a duplicate.
+
+The function returns the lead record together with a boolean indicating whether a new record was created.
+
+### 3. Event Repository
+
+File:
+
+```text
+database/event_repository.py
+```
+
+The event repository provides:
+
+- `create_event()`
+- `get_event_by_id()`
+- `get_events_by_lead_id()`
+
+Event data is stored using PostgreSQL JSONB.
+
+Events associated with a lead are returned in chronological order.
+
+### 4. Lead Service
+
+File:
+
+```text
+database/lead_service.py
+```
+
+The service provides:
+
+```python
+create_lead_with_event()
+```
+
+This function creates a lead and its associated event within one database transaction.
+
+It also handles duplicate event IDs.
+
+If the event ID already exists, the existing lead is returned without creating another event.
+
+---
+
+## Transaction and Rollback
+
+Lead creation and event creation are separate SQL operations, but the service executes both inside the same PostgreSQL transaction.
+
+The transaction follows this sequence:
+
+```text
+        Start Transaction
+                |
+                v
+          Insert Lead
+                |
+                v
+         Lead Created?
+                |
+                v
+          Insert Event
+                |
+                v
+        Event Created?
+                |
+                v
+          Commit Both
+```
+
+If an exception occurs during event creation, the transaction is rolled back.
+
+This prevents a lead record from being saved without its associated event when both operations are performed through `create_lead_with_event()`.
+
+### Transaction Behaviour
+
+| Situation | Result |
+|---|---|
+| Lead and event creation succeed | Both are committed |
+| Event creation fails | Lead and event changes are rolled back |
+| Duplicate event ID | Existing lead is returned; no new event is created |
+
+The implementation uses Psycopg's connection context manager to manage transaction completion.
+
+The transaction behaviour is tested in:
+
+```text
+tests/test_lead_service.py
+```
+
+The rollback test deliberately triggers a database error during event insertion and verifies that the lead record was not persisted.
+
+---
+
 ## Environment Configuration
 
-The project uses environment variables for sensitive configuration.
+The project uses environment variables for application configuration.
 
 Create a local `.env` file using `.env.example` as a template.
 
-Example:
+### Environment Variables
 
 ```env
-API_KEY=your-secret-api-key
-OPENAI_API_KEY=your-openai-api-key
+API_KEY=your-api-key-here
+OPENAI_API_KEY=your-openai-api-key-here
+DATABASE_URL=postgresql://lead_api_user:replace_with_password@localhost:5432/lead_intake_db
+TEST_DATABASE_URL=postgresql://lead_api_user:replace_with_password@localhost:5432/lead_intake_test_db
 ```
 
-`API_KEY` is required by the FastAPI application.
+| Variable | Purpose |
+|---|---|
+| API_KEY | FastAPI endpoint authentication |
+| OPENAI_API_KEY | OpenAI API authentication |
+| DATABASE_URL | Main PostgreSQL database connection |
+| TEST_DATABASE_URL | Dedicated PostgreSQL test database connection |
 
-`OPENAI_API_KEY` is required for the AI qualification features.
+The AI module also supports an optional `LOG_LEVEL` environment variable. Its default value is `INFO`.
 
-### Security Practices
+### Important Notes
 
-- API keys are stored in environment variables.
-- `.env` is excluded from Git.
-- Virtual environment files are excluded from Git.
-- Incoming API data is validated.
-- The lead intake endpoint requires API-key authentication.
-- AI API errors are handled through controlled exceptions.
-- CSV export includes formula-injection mitigation.
+- `API_KEY` is required when the FastAPI application starts.
+- `OPENAI_API_KEY` is required when using AI qualification features.
+- `DATABASE_URL` is required by the PostgreSQL repository functions.
+- `TEST_DATABASE_URL` is required for PostgreSQL integration tests.
 
-Never commit real API keys, passwords or customer information to the repository.
+The FastAPI endpoint does not currently use `DATABASE_URL` because PostgreSQL persistence has not yet been integrated into the endpoint.
+
+Never commit real API keys, database passwords, or customer information.
 
 ---
 
-## Installation
+## PostgreSQL Setup
 
 ### Requirements
 
-- Python 3.14.6
-- pip
-- An OpenAI API key for AI features
+- PostgreSQL installed and running.
+- A PostgreSQL user with permission to access the application databases.
+- pgAdmin or the PostgreSQL command-line tools.
 
-### 1. Clone the Repository
+The example configuration uses:
 
-```bash
-git clone https://github.com/Hadicse2007/fastapi-lead-intake-api.git
-
-cd fastapi-lead-intake-api
-```
-
-### 2. Create a Virtual Environment
-
-**Windows PowerShell**
-
-```powershell
-py -3.14 -m venv .venv
-
-.\.venv\Scripts\Activate.ps1
-```
-
-If PowerShell blocks script execution:
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
-
-.\.venv\Scripts\Activate.ps1
-```
-
-**macOS / Linux**
-
-```bash
-python3 -m venv .venv
-
-source .venv/bin/activate
-```
-
-### 3. Install Dependencies
-
-```bash
-python -m pip install -r requirements.txt
-```
-
-### 4. Configure Environment Variables
-
-**Windows PowerShell**
-
-```powershell
-Copy-Item .env.example .env
-```
-
-**macOS / Linux**
-
-```bash
-cp .env.example .env
-```
-
-Open `.env` and add your own API keys.
-
----
-
-## Running the Application
-
-### Start FastAPI
-
-```bash
-python -m uvicorn main:app --reload
-```
-
-The local server will be available at:
-
-```text
-http://127.0.0.1:8000
-```
-
-### Open Swagger UI
-
-```text
-http://127.0.0.1:8000/docs
-```
-
-Swagger UI provides an interactive interface for testing the available API endpoints.
-
-For the protected `/leads` endpoint, provide the `X-API-Key` header.
-
-### Check OpenAI API Connection
-
-```bash
-python check_openai_connection.py
-```
-
-This script checks the configured OpenAI API connection.
-
-### Run Single Lead Qualification
-
-```bash
-python qualify_lead.py
-```
-
-### Run Batch Qualification and Export
-
-```bash
-python run_batch_qualification.py
-```
-
-This script sends the sample leads to OpenAI, displays the qualification results and generates the CSV file.
-
-**Note:** The AI scripts make real API requests. OpenAI usage charges may apply.
-
----
-
-## Automated Testing
-
-The project uses pytest to test the main application components.
-
-Run all tests:
-
-```bash
-python -m pytest -v
-```
-
-### Test Modules
-
-| File | Main Test Areas |
+| Setting | Value |
 |---|---|
-| `test_main.py` | Health check, lead intake, authentication, validation and upstream failures |
-| `test_lead_schemas.py` | Qualification schemas, batch validation and duplicate IDs |
-| `test_qualify_leads.py` | Single and batch qualification, API errors and logging |
-| `test_export_leads.py` | CSV creation, data accuracy, Unicode and formula-injection mitigation |
+| Database user | `lead_api_user` |
+| Application database | `lead_intake_db` |
+| Test database | `lead_intake_test_db` |
+| Host | `localhost` |
+| Port | `5432` |
 
-### Latest Verified Test Result
+### 1. Create the Database User
+
+If the database user does not already exist, create it using a PostgreSQL administrator account.
+
+```sql
+CREATE ROLE lead_api_user
+WITH LOGIN PASSWORD 'replace_with_password';
+```
+
+Use your own strong password.
+
+If the role already exists, do not create it again.
+
+### 2. Create the Application Database
+
+```sql
+CREATE DATABASE lead_intake_db
+OWNER lead_api_user;
+```
+
+### 3. Create the Test Database
+
+```sql
+CREATE DATABASE lead_intake_test_db
+OWNER lead_api_user;
+```
+
+Run the database creation commands separately.
+
+If the databases already exist, keep the existing databases rather than creating duplicates.
+
+### 4. Configure Database Connections
+
+Update the following variables in your local `.env` file:
+
+```env
+DATABASE_URL=postgresql://lead_api_user:your_password@localhost:5432/lead_intake_db
+
+TEST_DATABASE_URL=postgresql://lead_api_user:your_password@localhost:5432/lead_intake_test_db
+```
+
+Use the same credentials as the PostgreSQL role.
+
+If the password contains characters reserved in URLs, encode those characters before using it in the connection string.
+
+### 5. Apply the Database Schema
+
+The schema is located at:
 
 ```text
-73 passed
+database/schema.sql
 ```
 
-The test suite uses mocked API responses for external service and OpenAI interactions. Running the automated tests does not require live OpenAI API requests.
+To prepare the application database, open pgAdmin, select `lead_intake_db`, open Query Tool, load `schema.sql`, and execute it.
+
+Alternatively, use:
+
+```bash
+psql -U lead_api_user -d lead_intake_db -h localhost -p 5432 -f database/schema.sql
+```
+
+The schema creates the `leads` and `events` tables and their associated constraints and index.
+
+### 6. Verify the Database Connection
+
+The connection module provides:
+
+```python
+check_database_connection()
+```
+
+It returns the current database name, connected user, and PostgreSQL version.
 
 ---
 
-## Code Quality and Continuous Integration
+## Database Testing
 
-The repository uses Ruff and GitHub Actions to maintain code quality.
+The PostgreSQL integration tests use a dedicated test database.
 
-### Run Ruff Locally
-
-```bash
-python -m ruff check .
-```
-
-### Check Dependencies
-
-```bash
-python -m pip check
-```
-
-### Compile Python Files
-
-```bash
-python -m compileall -q .
-```
-
-### GitHub Actions
-
-The CI workflow is located at:
+The test configuration is located in:
 
 ```text
-.github/workflows/ci.yml
+tests/conftest.py
 ```
 
-It runs on:
+### Test Database Safety
 
-- Push events.
-- Pull requests targeting `main`.
+The fixture performs several checks before running database tests:
 
-The workflow performs the following checks:
+1. Loads `TEST_DATABASE_URL` from the project `.env` file.
+2. Checks that the schema file exists.
+3. Connects to the configured test database.
+4. Verifies that the actual database name is exactly `lead_intake_test_db`.
+5. Applies the database schema if the tables do not already exist.
 
-1. Checks out the repository.
-2. Sets up Python 3.14.6.
-3. Installs project dependencies.
-4. Checks dependency consistency.
-5. Compiles Python files.
-6. Runs Ruff checks.
-7. Runs the complete pytest suite.
-
-The workflow helps identify code and test failures before changes are merged into the main branch.
-
----
-
-## Current Scope and Limitations
-
-This project is a working development and portfolio implementation. It is not yet a complete production lead management platform.
-
-Current limitations include:
-
-- FastAPI lead intake and AI qualification run as separate workflows.
-- Company information comes from a public demo API.
-- Lead records are not stored in a database.
-- Batch qualification uses one regular OpenAI Responses API request.
-- CSV results are stored locally.
-- Authentication uses a shared API key.
-- There is no background task queue.
-- There is no integrated CRM.
-- Production deployment and monitoring have not been implemented.
-- Rate limiting and a full user authorization system are not included.
-
-These are areas that can be addressed as the project develops.
-
----
-
-## Future Development
-
-Possible improvements include:
-
-1. Connecting AI qualification directly to the FastAPI lead intake endpoint.
-2. Adding
+The database cleanup fixture also verifies the database name before deleting
