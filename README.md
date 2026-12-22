@@ -6,7 +6,7 @@ The project is being developed in separate stages, with a focus on API developme
 
 ## Project Overview
 
-The project currently contains three separate components:
+The project currently contains three components:
 
 1. **Lead Intake API:** Receives lead information through FastAPI, validates the submitted data, checks API-key authentication, and retrieves sample information from an external API.
 2. **AI Lead Qualification:** Uses the OpenAI Responses API to classify customer messages, determine urgency, and produce structured qualification results.
@@ -14,7 +14,7 @@ The project currently contains three separate components:
 
 These components are not yet integrated into one complete lead automation system.
 
-The PostgreSQL persistence layer is implemented separately and is not currently connected to the FastAPI `/leads` endpoint. The AI qualification workflow also runs independently of the API.
+The PostgreSQL persistence layer is implemented separately and is not currently connected to the FastAPI `/leads` endpoint. The API calls the single-message classifier through a dedicated route.
 
 ---
 
@@ -154,7 +154,7 @@ The `.env` file, virtual environment, Python cache files, and generated CSV resu
 
 ## System Architecture
 
-The project currently contains three independent components.
+The project currently contains three components.
 
 ### Workflow A: FastAPI Lead Intake
 
@@ -258,6 +258,29 @@ The API is implemented in `main.py`.
 |---|---|---|
 | GET | `/health` | Checks API availability |
 | POST | `/leads` | Receives a new lead |
+| POST | `/leads/qualify` | Classifies a single message |
+
+### AI qualification
+
+Send a POST request to `/leads/qualify` with the `X-API-Key` header and a JSON body.
+
+```json
+{"event_id":"eval-001","message":"We need a HubSpot CRM integration."}
+```
+
+This route sends only the message to the configured model. Use synthetic data
+for testing. Each valid authenticated request can incur API charges, including
+repeated event IDs. There is no persistence or deduplication on this route.
+Keep provider credentials on the server. Environment values take precedence
+over local .env defaults.
+
+- HTTP 401 indicates an invalid or missing key. HTTP 422 indicates invalid input.
+- HTTP 200 returns a decision. Route `needs_review` to a person.
+  A null qualification indicates a classifier failure. Never use this result
+  for an automatic CRM write. The API does not create a review queue.
+- The existing POST /leads demo remains unchanged.
+
+Run `python -m pytest -q test_api_qualification.py` for offline tests.
 
 ### Health Check
 
