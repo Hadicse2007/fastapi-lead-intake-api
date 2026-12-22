@@ -4,11 +4,15 @@ import json
 import logging
 import os
 import uuid
+from typing import Literal
 
 import requests
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from lead_schemas import LeadQualification
+from qualify_lead import qualify_lead
 
 # .env file load করে
 load_dotenv()
@@ -226,3 +230,52 @@ def create_lead(
         "lead": lead,
         "company_info": company_info
     }
+
+
+class QualificationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str = Field(min_length=1, max_length=128, pattern=r"^\S+$")
+    message: str = Field(min_length=1, max_length=4000, pattern=r"\S")
+
+
+class QualificationResponse(BaseModel):
+    request_id: str
+    event_id: str
+    status: Literal["classified", "needs_review"]
+    needs_review: bool
+    qualification: LeadQualification | None
+
+
+@app.post("/leads/qualify", response_model=QualificationResponse)
+def classify_message(
+    lead: QualificationRequest,
+    api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> QualificationResponse:
+    if api_key != APIkey:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+
+    request_id = str(uuid.uuid4())
+    try:
+        result = LeadQualification.model_validate(
+            qualify_lead(lead.message.strip()), strict=True
+        )
+        if not result.reason.strip():
+            raise ValueError("Missing explanation")
+    except (RuntimeError, ValueError, TimeoutError) as exc:
+        logger.warning("Qualification failed request_id=%s error=%s",
+                       request_id, type(exc).__name__)
+        result = None
+
+    review = result is None or result.needs_review or result.service_interest == "other"
+    if result is not None and review:
+        result = result.model_copy(update={"needs_review": True})
+    status = "needs_review" if review else "classified"
+    logger.info("Qualification request_id=%s status=%s", request_id, status)
+    return QualificationResponse(
+        request_id=request_id,
+        event_id=lead.event_id,
+        status=status,
+        needs_review=review,
+        qualification=result,
+    )
