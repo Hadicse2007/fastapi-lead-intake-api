@@ -2,7 +2,32 @@
 
 A Python project containing a FastAPI lead intake API, an AI-based lead qualification workflow, and a PostgreSQL persistence layer.
 
-The project is being developed in separate stages, with a focus on API development, data validation, AI integration, database operations, and automated testing.
+Use the [evaluation guide](#evaluate-the-deployed-classifier) to test the deployed API with synthetic leads and inspect usage, cost and review decisions.
+
+## Local setup on Windows
+
+Use Python 3.14.6 and PowerShell in the repository root. For a fresh checkout,
+create the virtual environment once. Skip the first command if it already exists.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Set a private local `API_KEY` in `.env` before starting the server. Configure
+`OPENAI_API_KEY` for live classification. Existing shell variables take
+precedence over values in `.env`. See [environment configuration](#environment-configuration)
+and [PostgreSQL setup](#postgresql-setup) for database settings.
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Open [the local health check](http://127.0.0.1:8000/health) and expect
+`{"status":"ok"}`. Use [Swagger UI](http://127.0.0.1:8000/docs) to inspect the
+routes. A health check verifies that the server responds. Test authentication,
+model access and database connectivity separately.
 
 ## Project Overview
 
@@ -132,11 +157,16 @@ fastapi-lead-intake-api/
 │
 ├── main.py
 ├── lead_schemas.py
+├── evaluate_leads.py
+├── evaluation_cases.csv
+├── usage_tracking.py
 ├── qualify_lead.py
 ├── run_batch_qualification.py
 ├── export_leads.py
 ├── check_openai_connection.py
 │
+├── test_api_qualification.py
+├── test_evaluation.py
 ├── test_main.py
 ├── test_lead_schemas.py
 ├── test_qualify_leads.py
@@ -189,7 +219,7 @@ After successful authentication, it retrieves sample information from JSONPlaceh
 
 **Current limitation:** This endpoint does not yet save lead records to PostgreSQL.
 
-### Workflow B: AI Lead Qualification
+### Workflow B: Batch AI Lead Qualification
 
 ```text
        Customer Lead Messages
@@ -280,7 +310,7 @@ over local .env defaults.
   for an automatic CRM write. The API does not create a review queue.
 - The existing POST /leads demo remains unchanged.
 
-Run `python -m pytest -q test_api_qualification.py` for offline tests.
+See [usage and cost](#understand-usage-and-cost) for the response metadata.
 
 ### Health Check
 
@@ -499,6 +529,109 @@ python run_batch_qualification.py
 ```
 
 The demonstration script processes three sample leads and displays their qualification results.
+
+---
+
+## Evaluate the deployed classifier
+
+Use [evaluate_leads.py](evaluate_leads.py) to measure how the single-message
+API handles synthetic leads. The evaluator sends one case per request directly
+to FastAPI. The n8n workflow tests the integration separately. The batch demo
+in `run_batch_qualification.py` still writes its own CSV.
+
+### Check the setup offline
+
+From the repository root, activate the project virtual environment and run these
+commands with the dependencies in `requirements.txt` installed.
+
+```powershell
+python -m pytest -q test_api_qualification.py test_evaluation.py
+python evaluate_leads.py dev
+python evaluate_leads.py eval
+```
+
+Dry runs check the number of cases and unique IDs in each split. They send no
+requests and produce no accuracy or cost measurements. The tests use simulated
+model responses. The full test suite also requires the dedicated test database.
+
+### Run a live evaluation
+
+1. Verify the HTTPS destination in `BASE` in `evaluate_leads.py` before entering
+   a credential. For a fork, change it to your own deployment.
+2. Deploy the version with `usage_tracking.py`. Set `API_KEY` and
+   `OPENAI_API_KEY` on the server. Use `/health` for the health check.
+3. Run `python evaluate_leads.py dev --live`. Enter the deployment's `API_KEY`
+   at the hidden prompt. The client sends it in `X-API-Key`. Keep the OpenAI
+   credential on the server. Each live case can incur charges.
+4. Inspect the ten development results. Resolve problems with the prompt,
+   routing or usage data before running the final set. Record the deployed
+   commit and keep the model, prompt and expected labels fixed.
+5. Run `python evaluate_leads.py eval --live` once for the 20 held-out cases.
+   If you tune against these results, use fresh cases for the next assessment.
+
+[The case file](evaluation_cases.csv) includes clear requests, unclear messages,
+unrelated enquiries and attempts to override instructions. Only `event_id` and
+`message` go to the API. Expected labels stay in the evaluator.
+
+### Read the report
+
+Each live run writes a new CSV under `~/lead-evaluation-reports/`. On Windows,
+use `Get-ChildItem "$env:USERPROFILE\lead-evaluation-reports"` to find it.
+Match each row to the input by `case_id` and to the server logs by `request_id`.
+The report includes expected and actual labels, reasoning, HTTP status,
+end-to-end request latency in milliseconds, token counts and estimated USD.
+
+| Outcome | Interpretation |
+|---|---|
+| `PASS` | Service, urgency and review decision all match. A correct review decision can pass. |
+| `MISMATCH` | Inspect the differing fields and the model's reason. |
+| `FALLBACK` | The API requested review with no classification. This counts as a missed case. |
+| `INVALID_RESPONSE` | Inspect the response structure and event ID. |
+| `HTTP_ERROR` or `NETWORK_ERROR` | Check service availability, authentication and logs before repeating a request. |
+
+The learning target is **18 exact matches out of 20**. Inspect every reason,
+especially any `critical=True` row where a required review was missed.
+The score does not grade reasoning quality. The CSV action `REVIEW` is a flag.
+A person still needs to inspect the case. No CRM write or notification occurs.
+
+The evaluator flushes each row to disk. It stops on HTTP or network errors,
+invalid responses, a missing `usage` field or two consecutive fallbacks.
+Keep partial reports for diagnosis. A rerun starts from the first case with new
+event IDs and may incur additional charges. Only compare complete runs.
+
+### Understand usage and cost
+
+The authenticated `POST /leads/qualify` response includes a top-level `usage`
+field. An illustrative value for a standard text request is shown below.
+
+```json
+{
+  "model": "gpt-6-luna",
+  "input_tokens": 1000,
+  "cached_tokens": 200,
+  "cache_write_tokens": 100,
+  "output_tokens": 100,
+  "estimated_usd": "0.000134500"
+}
+```
+
+[The estimator](usage_tracking.py) subtracts cached reads and writes from total
+input before pricing the remaining input. It prices those three categories
+and output separately. Check the [model rates](https://developers.openai.com/api/docs/models/gpt-6-luna)
+before comparing runs. Missing usage yields `usage: null`. Unsupported pricing
+can yield `estimated_usd: null`. A blank cost means unknown. Report the number
+of priced rows alongside the known total. The estimate covers the returned
+usage only. Retries and calls without reported usage may affect the invoice.
+
+### Verify the n8n connection
+
+Use a manual trigger and an HTTP Request node to send the example in
+[AI qualification](#ai-qualification) to the deployed route. Select Header Auth
+and store `X-API-Key` in an n8n credential. Keep keys out of workflow JSON.
+Check the HTTP status, matching event ID, review decision and classification.
+A successful HTTP response can still require review. For a failure demo, use
+a separate test request with an empty message and expect HTTP 422. Do not
+send rejected or uncertain items to a CRM.
 
 ---
 
@@ -976,6 +1109,48 @@ The fixture performs several checks before running database tests:
 2. Checks that the schema file exists.
 3. Connects to the configured test database.
 4. Verifies that the actual database name is exactly `lead_intake_test_db`.
-5. Applies the database schema if the tables do not already exist.
+5. Executes `database/schema.sql` against the verified test database.
 
-The database cleanup fixture also verifies the database name before deleting
+**Use a disposable test database.** Before and after each test that uses
+`clean_test_database`, the fixture verifies the connected database name again,
+clears all rows from `events` and `leads`, and resets their identity sequences.
+The name check cannot distinguish two servers with identically named databases.
+Check the host as well as the database name in `TEST_DATABASE_URL`.
+
+### Run the checks
+
+From the repository root with the virtual environment active, run the full
+suite after setting up the dedicated test database.
+
+```powershell
+python -m pytest -q
+python -m ruff check .
+python -m pip check
+git diff --check
+git diff --cached --check
+```
+
+For a focused check without PostgreSQL or live model calls, see
+[the offline evaluation tests](#check-the-setup-offline).
+
+## Deployment and integration status
+
+The Render deployment has served an authenticated classification request
+from a local n8n workflow over HTTPS. This verifies one integration case.
+Record accuracy and estimated cost separately after a complete evaluation.
+
+For a Render web service, install dependencies with
+`python -m pip install -r requirements.txt` and use the following start command.
+
+```sh
+python -m uvicorn main:app --host 0.0.0.0 --port $PORT
+```
+
+Set the health check path to `/health`. Configure server credentials in the
+hosting environment. After deploying, verify the running commit and inspect
+a synthetic qualification response for the `usage` field before a full run.
+
+If the service returns HTTP 502, check its deployment events, logs and health
+endpoint before repeating a request. Repeating a qualification request can
+incur another model charge. The qualification route does not deduplicate
+events, persist decisions, create CRM contacts or notify a reviewer.
