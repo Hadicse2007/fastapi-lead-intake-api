@@ -16,6 +16,7 @@ from openai import (
 )
 
 from lead_schemas import LeadQualification, LeadQualificationBatch
+from usage_tracking import record_usage
 
 # Load environment variables
 load_dotenv()
@@ -167,6 +168,7 @@ def call_openai_parse(**kwargs):
         "duration_ms": duration_ms
     }))
 
+    record_usage(response)
     return response
 
 

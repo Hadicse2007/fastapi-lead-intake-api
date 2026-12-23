@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from lead_schemas import LeadQualification
 from qualify_lead import qualify_lead
+from usage_tracking import Usage, capture_usage
 
 # .env file load করে
 load_dotenv()
@@ -245,6 +246,7 @@ class QualificationResponse(BaseModel):
     status: Literal["classified", "needs_review"]
     needs_review: bool
     qualification: LeadQualification | None
+    usage: Usage | None = None
 
 
 @app.post("/leads/qualify", response_model=QualificationResponse)
@@ -257,9 +259,10 @@ def classify_message(
 
     request_id = str(uuid.uuid4())
     try:
-        result = LeadQualification.model_validate(
-            qualify_lead(lead.message.strip()), strict=True
-        )
+        with capture_usage() as records:
+            result = LeadQualification.model_validate(
+                qualify_lead(lead.message.strip()), strict=True
+            )
         if not result.reason.strip():
             raise ValueError("Missing explanation")
     except (RuntimeError, ValueError, TimeoutError) as exc:
@@ -272,10 +275,14 @@ def classify_message(
         result = result.model_copy(update={"needs_review": True})
     status = "needs_review" if review else "classified"
     logger.info("Qualification request_id=%s status=%s", request_id, status)
+    usage = records[0] if records else None
+    logger.info("Qualification request_id=%s usage=%s", request_id,
+                usage.model_dump_json() if usage else "unavailable")
     return QualificationResponse(
         request_id=request_id,
         event_id=lead.event_id,
         status=status,
         needs_review=review,
         qualification=result,
+        usage=usage,
     )
