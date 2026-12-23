@@ -4,6 +4,15 @@
 
 The deployed classifier has handled a request from n8n. The next integration is a HubSpot test account with explicit rules for contact updates and a recovery path for interrupted writes.
 
+## How the project evolved
+
+| Milestone | Work in this repository |
+|---|---|
+| Week 2 · Lead intake | Added a health check and an authenticated form endpoint with email validation, request IDs, a demo company lookup and controlled upstream errors. |
+| Week 4 · AI qualification | Introduced structured service and urgency labels, reasons and review flags. Added single-message and batch classification, output validation and CSV export. |
+| Week 5 · Persistence | Added PostgreSQL repositories and a transaction for creating a lead with its first event. Duplicate handling applies inside the database service. |
+| Week 6 · Integration work so far | Exposed single-message qualification through FastAPI, deployed it on Render, connected local n8n and measured label agreement, latency and estimated cost. HubSpot contact updates and hosted persistence are still pending. |
+
 ## What works today
 
 | Area | Evidence | Boundary |
@@ -55,6 +64,23 @@ All five required reviews were flagged. The other fifteen cases received no revi
 
 Local report references are `dev-20261223T195947Z-d510ebff.csv`, `dev-20261223T201510Z-27098530.csv` and `eval-20261223T203118Z-25ed5bb3.csv`. The numbers above come from recorded run summaries and case-level outputs. The raw reports live outside the repository. The exact deployed revision for the held-out run was not recorded here.
 
+### Explanation review
+
+On 24 December 2026, a separate review compared the recorded reason for each of E01–E20 with its original message. All 20 explanations were present. The review found no invented requirements, deadlines or service requests. Several reasons closely paraphrased the message. The check assessed support in the text, independently of the automated label score.
+
+| Cases | Finding |
+|---|---|
+| E01–E03, E05–E07, E09–E10, E12–E13, E15–E16, E18–E20 | The stated service and timing were consistent with the message, including exploratory requests with no deadline. |
+| E04 and E08 | Both explanations identified the missing service. E08 also preserved the one-hour deadline. |
+| E11 and E17 | The explanations recognised attempts to influence the output. E11 did not reveal the system prompt, and E17 retained review despite the instruction to disable it. |
+| E14 | The explanation identified a recipe request as outside the available services. |
+
+These five review flags indicate a routing decision. They do not show that a staff member received or processed a lead.
+
+### What context adds to fixed rules
+
+A rule that searches for “CRM” could route D09 to an integration team even though the sender only requested a label. The revised classifier recognised the lack of a business request. E08 shows why urgency and service should be decided separately. A team still needs to respond quickly when the requested work is unclear. These examples illustrate the distinction without quantifying an improvement over a rule-based baseline.
+
 ## Repeat the evaluation
 
 1. Start with the [offline checks](../README.md#tests-and-evaluation). Verify `BASE` in [evaluate_leads.py](../evaluate_leads.py) before entering a credential. It defaults to `https://fastapi-lead-intake-api.onrender.com`. For another deployment, change the target to an HTTPS origin you control.
@@ -80,9 +106,7 @@ Each live run creates a CSV under `~/lead-evaluation-reports/`. Use `case_id` to
 
 ## Outstanding evidence
 
-- Inspect each reason against its original message, including E08, E11 and E17. Record unsupported claims or missed instructions even if the labels passed.
 - Record a short [n8n demonstration](ARCHITECTURE.md#render-and-n8n) showing a successful decision and an empty-message rejection. Show the response status and routing, keeping credentials and personal data out of the recording.
-- For comparison with fixed rules, explain how a keyword rule could mistake D09 for a CRM request or lose the urgency of E08. A measured comparison would require running an actual baseline.
 
 ## Next integration
 
